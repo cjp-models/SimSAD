@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import os
 from .needs import needs
+from .utils import set_row, weighted_sums
 data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)) , 'simsad/data')
 pd.options.mode.chained_assignment = None
 
@@ -113,13 +114,13 @@ class chsld:
             share = self.registry.loc[region_id, 'nb_places_nc'] / tot
         else :
             share = 0
-        self.registry.loc[region_id, ['iso_smaf_tot' + str(s) for s in range(1, 15)]] = applicants
-        self.registry.loc[region_id, ['iso_smaf_pub' + str(s) for s in range(1, 15)]] = applicants*(1-share)
-        self.registry.loc[region_id, ['iso_smaf_nc' + str(s) for s in range(1, 15)]] = applicants*share
-        self.registry.loc[region_id, 'nb_usagers_tot'] = np.sum(applicants)
-        self.registry.loc[region_id,'nb_usagers_pub'] = np.sum(applicants) * (1.0-share)
-        self.registry.loc[region_id,'nb_usagers_nc'] = np.sum(applicants) * share
-        self.registry.loc[region_id,'attente_usagers'] = waiting_users
+        set_row(self.registry, region_id, ['iso_smaf_tot' + str(s) for s in range(1, 15)], applicants)
+        set_row(self.registry, region_id, ['iso_smaf_pub' + str(s) for s in range(1, 15)], applicants*(1-share))
+        set_row(self.registry, region_id, ['iso_smaf_nc' + str(s) for s in range(1, 15)], applicants*share)
+        self.registry.at[region_id, 'nb_usagers_tot'] = np.sum(applicants)
+        self.registry.at[region_id, 'nb_usagers_pub'] = np.sum(applicants) * (1.0-share)
+        self.registry.at[region_id, 'nb_usagers_nc'] = np.sum(applicants) * share
+        self.registry.at[region_id, 'attente_usagers'] = waiting_users
         return 
     def purchase(self):
         """
@@ -219,11 +220,9 @@ class chsld:
         n = needs()
         for c in ['inf','avq','avd']:
             self.users['needs_'+c] = 0.0
-        for s in range(1,15):
-            self.users.loc[self.users.smaf==s,'needs_inf'] = n.inf[
-                                                                 s-1]*self.days_per_year
-            self.users.loc[self.users.smaf==s,'needs_avq'] = n.avq[s-1]*self.days_per_year
-            self.users.loc[self.users.smaf==s,'needs_avd'] = n.avd[s-1]*self.days_per_year
+        for c in ['inf','avq','avd']:
+            self.users['needs_'+c] = n.annual_hours(c, self.users['smaf'],
+                                                    self.days_per_year)
         self.users['tx_serv_inf'] = 0.0
         self.users['tx_serv_avq'] = 0.0
         self.users['tx_serv_avd'] = 0.0
@@ -267,7 +266,7 @@ class chsld:
             else :
                 table = self.registry.loc[:,colvars]
         if domain == 'users':
-                table = pd.concat([self.users.groupby(rowvars).apply(lambda d: (d[c] * d.wgt).sum(), include_groups=False) for c in colvars], axis=1)
+                table = weighted_sums(self.users, rowvars, colvars)
                 table.columns = colvars
                 table = table[colvars]
         return table
