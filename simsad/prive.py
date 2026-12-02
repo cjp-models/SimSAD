@@ -6,6 +6,7 @@ data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)),'simsad/data'
 from numba import njit, float64, int64, boolean, prange
 from numba.types import Tuple
 from .needs import needs
+from .utils import group_sums, weighted_sums
 from itertools import product
 
 
@@ -70,14 +71,15 @@ class prive:
         users: dataframe
             Bassin d'individus d'un milieu de vie donné
         """
-        for r in range(1,19):
-            for s in range(1,15):
-                select = (users['region_id']==r) & (users['smaf']==s) & (users['ces_any'])
-                self.count.loc[(r,s),'users'] = users.loc[select,'wgt'].sum()
-                self.count.loc[(r,s),'hrs_avq'] = users.loc[select,['wgt',
-                                                                 'ces_hrs_avq']].prod(axis=1).sum()
-                self.count.loc[(r,s),'hrs_avd'] = users.loc[select,['wgt',
-                                                                 'ces_hrs_avd']].prod(axis=1).sum()
+        # usagers et heures du CES par région et profil Iso-SMAF (0 si aucun)
+        select = users[users['ces_any']]
+        keys = [select['region_id'], select['smaf']]
+        self.count['users'] = group_sums(select['wgt'], keys).reindex(
+            self.count.index, fill_value=0.0)
+        for c in ['avq', 'avd']:
+            hrs = select[['wgt', 'ces_hrs_' + c]].prod(axis=1)
+            self.count['hrs_' + c] = group_sums(hrs, keys).reindex(
+                self.count.index, fill_value=0.0)
         return
     def cap(self, users):
         """
@@ -110,8 +112,7 @@ class prive:
         self.registry['worker_needs_avq'] = excess
         self.registry.loc[self.registry.worker_needs_avq.isna(),
                 'worker_needs_avq'] = 0.0
-        for r in range(1,19):
-            users.loc[users.region_id==r,'ces_hrs_avq'] *= factor[r]
+        users['ces_hrs_avq'] *= users['region_id'].map(factor)
 
         hrs_free = self.count.groupby('region_id').sum()['hrs_avd']
         factor = self.registry['supply_avd']/hrs_free
@@ -126,8 +127,9 @@ class prive:
         self.registry['worker_needs_avd'] = excess
         self.registry.loc[self.registry.worker_needs_avd.isna(),
                 'worker_needs_avd'] = 0.0
-        for r in range(1,19):
-            users.loc[users.region_id==r,'ces_hrs_avq'] *= factor[r]
+        # NB : comportement d'origine conservé. Le facteur AVD est appliqué
+        # aux heures AVQ (ces_hrs_avd n'est jamais plafonné).
+        users['ces_hrs_avq'] *= users['region_id'].map(factor)
         return users
     def compute_supply(self):
         """
@@ -182,7 +184,7 @@ class prive:
             else :
                 table = self.registry.loc[:,colvars]
         if domain == 'users':
-                table = pd.concat([self.users.groupby(rowvars).apply(lambda d: (d[c] * d.wgt).sum(), include_groups=False) for c in colvars], axis=1)
+                table = weighted_sums(self.users, rowvars, colvars)
                 table.columns = colvars
                 table = table[colvars]
         return table
