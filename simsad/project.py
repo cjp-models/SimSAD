@@ -19,6 +19,7 @@ from .pefsad import pefsad
 from .ces import ces
 from .policy import policy
 from .tracker import tracker
+from .utils import sum_rows, weighted_sum
 data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)),'simsad/data')
 pd.options.mode.chained_assignment = None
 import pickle
@@ -232,36 +233,74 @@ class projection:
         """
         Fonction qui formate les paramètres d'attribution des milieux de vie.
 
+        Les tables sont converties une seule fois en tableaux numpy de forme
+        (région, profil Iso-SMAF, groupe d'âge, ...), lus ensuite à chaque
+        année et pour chaque région sans passer par pandas.
+
         Parameters
         ----------
         init_smafs: dataframe
             nombre de personnes par profil Iso-SMAF selon la région et le groupe d'âge
         """
-        gr_ages = [1,2,3]
         self.init_pars = pd.read_csv(os.path.join(data_dir, 'nb_milieu_vie_init.csv'),
                                      delimiter=';', low_memory=False)
         self.init_pars.set_index(['region_id', 'iso_smaf', 'gr_age'], inplace=True)
         self.init_pars = self.init_pars.astype(float)
-        for r in range(1, self.last_region):
-            for s in range(1, self.last_smaf):
-                for a in gr_ages:
-                    self.init_pars.loc[(r, s, a), :] = self.init_pars.loc[(r, s, a), :] / init_smafs.loc[(r, a), s]
+        # répartition initiale : nombre de personnes par milieu divisé par le
+        # nombre de personnes du profil (région, smaf, groupe d'âge)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            self.init_iprob = (self.param_array(self.init_pars)
+                               / self.smaf_array(init_smafs)[:, :, :, np.newaxis])
+        self.init_pars = pd.DataFrame(self.init_iprob.reshape(-1, self.nmilieux),
+                                      index=self.dispatch_index(),
+                                      columns=self.init_pars.columns)
         self.pars = pd.read_csv(os.path.join(data_dir, 'transition_mensuelles_milieu_vie.csv'),
                                 delimiter=';', low_memory=False)
         self.pars.set_index(['region_id', 'iso_smaf', 'gr_age'], inplace=True)
+        self.trans_prob = self.param_array(self.pars)
         self.surv_pars = pd.read_csv(os.path.join(data_dir, 'prob_mensuelles_deces.csv'),
                                      delimiter=';', low_memory=False)
         self.surv_pars.set_index(['region_id', 'iso_smaf', 'gr_age'], inplace=True)
         for c in self.surv_pars.columns:
             self.surv_pars[c] = 1.0 - self.surv_pars[c]
+        self.surv_prob = self.param_array(self.surv_pars)[:, :, :, 0]
         self.wait_pars_chsld = pd.read_csv(os.path.join(data_dir, 'prob_mv_attente.csv'),
                                            delimiter=';', low_memory=False)
         self.wait_pars_chsld.set_index(['region_id', 'iso_smaf', 'gr_age'], inplace=True)
+        self.wait_prob_chsld = self.param_array(self.wait_pars_chsld)
         self.wait_pars_ri = pd.read_csv(os.path.join(data_dir, 'prob_mv_attente_ri.csv'),
                                         delimiter=';', low_memory=False)
         self.wait_pars_ri.set_index(['region_id', 'iso_smaf', 'gr_age'], inplace=True)
+        self.wait_prob_ri = self.param_array(self.wait_pars_ri)
         return
-     
+
+    def dispatch_index(self):
+        """
+        Index (region_id, iso_smaf, gr_age) des tableaux d'attribution des milieux de vie.
+        """
+        return pd.MultiIndex.from_product([np.arange(1, self.last_region),
+                                           np.arange(1, self.last_smaf), [1, 2, 3]],
+                                          names=['region_id', 'iso_smaf', 'gr_age'])
+
+    def param_array(self, table):
+        """
+        Convertit une table indexée par (region_id, iso_smaf, gr_age) en tableau
+        numpy de forme (région, smaf, groupe d'âge, colonnes). Une clé
+        manquante lève une erreur, comme l'accès .loc du code d'origine.
+        """
+        values = table.loc[self.dispatch_index()].to_numpy(dtype=np.float64)
+        return values.reshape(self.nregions, self.nsmaf, 3, -1)
+
+    def smaf_array(self, table):
+        """
+        Convertit une table de personnes indexée par (region_id, gr_age), avec
+        les profils Iso-SMAF en colonnes, en tableau (région, smaf, groupe d'âge).
+        """
+        index = pd.MultiIndex.from_product([np.arange(1, self.last_region), [1, 2, 3]])
+        values = table.loc[index, np.arange(1, self.last_smaf)].to_numpy(dtype=np.float64)
+        values = values.reshape(self.nregions, 3, self.nsmaf).transpose(0, 2, 1)
+        return np.ascontiguousarray(values)
+
     def dispatch(self):
         """
         Fonction qui attribue les milieux de vie aux personnes.
@@ -269,17 +308,6 @@ class projection:
         # initialize counts
         gr_ages = [1,2,3]
         nages = 3
-        tups = list(product(*[np.arange(1,self.last_region),np.arange(1,self.last_smaf),gr_ages]))
-        itups = pd.MultiIndex.from_tuples(tups)
-        self.count = pd.DataFrame(index=itups,
-                                  columns=self.milieux)
-        self.count_waiting = pd.DataFrame(index=itups,
-                                  columns=self.milieux)
-        self.count.columns.names = ['milieu']
-        merge_keys = ['region_id','iso_smaf','gr_age']
-        self.count.index.names = merge_keys
-        self.count_waiting.columns.names = ['milieu']
-        self.count_waiting.index.names = merge_keys
 
         # figure out distribution of smaf by region
         init_smafs = self.iso.collapse(rowvars=['region_id','smaf'],colvars=['age'])
@@ -297,65 +325,34 @@ class projection:
         init_smafs.columns.names = ['gr_age']
         init_smafs = pd.pivot_table(init_smafs.stack().to_frame(),
                                     index=['region_id','gr_age'],columns=['smaf'],aggfunc='sum')[0]
-        
+        # personnes par (région, smaf, groupe d'âge)
+        smafs = self.smaf_array(init_smafs)
+
         # load parameters for transitions
         if self.yr == self.start_yr:
-            self.lysmafs = init_smafs
+            self.lysmafs = smafs.copy()
             self.init_dispatch(init_smafs)
-
-            self.last_iprob = np.zeros((self.nregions,self.nsmaf,nages,self.nmilieux))
+            self.last_iprob = self.init_iprob.copy()
             self.last_wait = np.zeros((self.nregions,self.nsmaf,nages,self.nmilieux,self.nmilieux))
-            for r in range(1,self.last_region):
-                for s in range(1,self.last_smaf):
-                    for a in gr_ages:
-                        self.last_iprob[r-1,s-1,a-1,:] = self.init_pars.loc[(r,s,a),:]
-        
-        self.init_iprob = np.zeros((self.nregions,self.nsmaf,nages,self.nmilieux))
-        for r in range(1,self.last_region):
-            for s in range(1,self.last_smaf):
-                for a in gr_ages:
-                    self.init_iprob[r-1,s-1,a-1,:] = self.init_pars.loc[(r,s,a),:]
+
+        # personnes-années par milieu de vie, et en attente d'une place
+        count = np.zeros((self.nregions, self.nsmaf, nages, self.nmilieux))
+        count_waiting = np.zeros((self.nregions, self.nsmaf, nages, self.nmilieux))
 
         # main algorithm
         for r in range(1,self.last_region):
             agent = dispatcher()
-            ismaf = np.zeros((self.nsmaf,nages))
-            lysmaf = np.zeros((self.nsmaf,nages))
-            for s in range(self.nsmaf):
-                for a in range(nages):
-                    ismaf[s,a] = init_smafs.loc[(r,a+1),s+1]
-                    lysmaf[s,a] = self.lysmafs.loc[(r,a+1),s+1]
-            agent.init_smaf(ismaf,lysmaf)   
-            # load parameters for region 
-            iprob = np.zeros((self.nsmaf,nages,self.nmilieux))
-            oprob = np.zeros((self.nsmaf,nages,self.nmilieux))
-            for s in range(self.nsmaf):
-                for a in range(nages):
-                    oprob[s, a, :] = self.last_iprob[r-1, s, a,:]
-                    iprob[s, a, :] = self.init_iprob[r-1, s, a,:]
-            # load parameters for region 
-            tprob = np.zeros((self.nsmaf,nages,self.nmilieux**2))
-            for s in range(self.nsmaf):
-                for a in range(nages):
-                    tprob[s,a,:] = self.pars.loc[(r,s+1,a+1),:].values
-            sprob = np.zeros((self.nsmaf,nages))
-            for s in range(self.nsmaf):
-                for a in range(nages):
-                    sprob[s,a] = self.surv_pars.loc[(r,s+1,a+1),:].values.item()
-            wprob_chsld = np.zeros((self.nsmaf,nages,self.nmilieux))
-            for s in range(self.nsmaf):
-                for a in range(nages):
-                    wprob_chsld[s,a,:] = self.wait_pars_chsld.loc[(r,s+1,a+1),:].values
-            wprob_ri = np.zeros((self.nsmaf,nages,self.nmilieux))
-            for s in range(self.nsmaf):
-                for a in range(nages):
-                    wprob_ri[s,a,:] = self.wait_pars_ri.loc[(r,s+1,a+1),:].values
-            # wait
-            wait_count = self.last_wait[r-1,:,:,:,:]
-            agent.setup_params(init_prob = iprob, old_prob=oprob, trans_prob = tprob,
-                               surv_prob = sprob, wait_count = wait_count,
-                               wait_prob_chsld = wprob_chsld,
-                               wait_prob_ri = wprob_ri, nsa_transfer_rate=self.policy.nsa_transfer_rate)
+            agent.init_smaf(smafs[r-1].copy(), self.lysmafs[r-1].copy())
+            # load parameters for region (copies : chsld_restriction et
+            # marginal_effect modifient les probabilités en place)
+            agent.setup_params(init_prob = self.init_iprob[r-1].copy(),
+                               old_prob = self.last_iprob[r-1].copy(),
+                               trans_prob = self.trans_prob[r-1].copy(),
+                               surv_prob = self.surv_prob[r-1].copy(),
+                               wait_count = self.last_wait[r-1],
+                               wait_prob_chsld = self.wait_prob_chsld[r-1].copy(),
+                               wait_prob_ri = self.wait_prob_ri[r-1].copy(),
+                               nsa_transfer_rate=self.policy.nsa_transfer_rate)
             # restricting transition to CHSLD for smaf under 10
             if self.yr>(self.base_yr):
                 agent.chsld_restriction(self.policy)
@@ -379,22 +376,22 @@ class projection:
             # collect for output
             agent.collect()
             self.last_iprob[r-1,:,:,:] = agent.last_state
+            # NB : comportement d'origine conservé. last_wait est remis à zéro
+            # à chaque région : les régions suivantes lisent donc des listes
+            # d'attente vides, et rien n'est reporté d'une année à l'autre.
             self.last_wait = np.zeros((self.nregions, self.nsmaf, nages,
                                        self.nmilieux, self.nmilieux))
             self.last_wait[r-1,:,:,:,:] = agent.last_wait
-            # full-time equivalent in each living arrangement
-            for s in range(1,self.last_smaf):
-                for a in gr_ages:
-                    self.count.loc[(r,s,a),:] = agent.roster.loc[(s,a),:].values/12
-                    self.count_waiting.loc[(r,s,a),:] = \
-                        agent.waiting_list.loc[(s,a),:].values/12
-            self.count.clip(lower=0.0,inplace=True)
-            self.count_waiting.clip(lower=0.0,inplace=True)
+            # full-time equivalent in each living arrangement (negative counts set to 0)
+            roster = agent.roster.to_numpy().reshape(self.nsmaf, nages, self.nmilieux) / 12
+            waiting = agent.waiting_list.to_numpy().reshape(self.nsmaf, nages, self.nmilieux) / 12
+            count[r-1] = np.where(roster < 0.0, 0.0, roster)
+            count_waiting[r-1] = np.where(waiting < 0.0, 0.0, waiting)
             # save matrices of number of cases
             nb_usagers = np.zeros((self.nsmaf,self.nmilieux))
-            nb_waiting = self.count_waiting.loc[(r,),:].sum().values
-            for s in range(1,self.last_smaf):
-                nb_usagers[s-1,:] = self.count.loc[(r,s,),:].sum(axis=0)
+            nb_waiting = sum_rows(count_waiting[r-1].reshape(-1, self.nmilieux))
+            for s in range(self.nsmaf):
+                nb_usagers[s,:] = sum_rows(count[r-1, s])
             # people waiting in CHSLD (5) go to NSA (4)
             self.chsld.assign(nb_usagers[:,5],nb_waiting[5],r)
             self.nsa.assign(nb_usagers[:,4],r)
@@ -402,9 +399,15 @@ class projection:
             self.rpa.assign(nb_usagers[:,2],nb_waiting[2],r)
             self.home.assign(nb_usagers[:,0], nb_usagers[:,1], nb_waiting[1], r)
             # create smaf count for next year
-            for s in range(1,self.last_smaf):
-                for a in gr_ages:
-                    self.lysmafs.loc[(r,a),s] = agent.count_states[s-1,a-1,:,12].sum()
+            for s in range(self.nsmaf):
+                for a in range(nages):
+                    self.lysmafs[r-1,s,a] = agent.count_states[s,a,:,12].sum()
+        # tableaux par (region_id, iso_smaf, gr_age) et milieu de vie
+        columns = pd.Index(self.milieux, name='milieu')
+        self.count = pd.DataFrame(count.reshape(-1, self.nmilieux),
+                                  index=self.dispatch_index(), columns=columns)
+        self.count_waiting = pd.DataFrame(count_waiting.reshape(-1, self.nmilieux),
+                                          index=self.dispatch_index(), columns=columns)
         # create user sets
         self.create_users()
         return
@@ -518,20 +521,14 @@ class projection:
         self.msss.assign(self.eesad.registry['cout_total'],'pefsad')
         self.msss.assign(self.cmd.registry['cout_total'],'cmd')
         # add user fees
-        cah_chsld = 12.0* self.chsld.users.groupby('region_id').apply(lambda d:
-                                                                (d['cost']*d['wgt']).sum(), include_groups=False)
+        cah_chsld = 12.0* weighted_sum(self.chsld.users, 'region_id', 'cost')
         self.msss.assign(cah_chsld,'cah_chsld')
-
-        cah_nsa = 12.0* self.nsa.users.groupby('region_id').apply(lambda d:
-                                                                (d['cost']*d['wgt']).sum(), include_groups=False)
+        cah_nsa = 12.0* weighted_sum(self.nsa.users, 'region_id', 'cost')
         self.msss.assign(cah_nsa,'cah_nsa')
-        cah_ri = 12.0* self.ri.users.groupby('region_id').apply(lambda d:
-                                                                (d['cost']*d['wgt']).sum(), include_groups=False)
+        cah_ri = 12.0* weighted_sum(self.ri.users, 'region_id', 'cost')
         self.msss.assign(cah_ri,'cah_ri')
-        user_pefsad_home = 12.0 * self.home.users.groupby('region_id').apply(
-            lambda d: (d['cost']*d['wgt']).sum(), include_groups=False)
-        user_pefsad_rpa = 12.0 * self.rpa.users.groupby('region_id').apply(
-            lambda d: (d['cost']*d['wgt']).sum(), include_groups=False)
+        user_pefsad_home = 12.0 * weighted_sum(self.home.users, 'region_id', 'cost')
+        user_pefsad_rpa = 12.0 * weighted_sum(self.rpa.users, 'region_id', 'cost')
         user_pefsad = user_pefsad_home + user_pefsad_rpa
         self.msss.assign(user_pefsad,'pefsad_usager')
         self.msss.collect()

@@ -1,0 +1,26 @@
+# Fins de ligne : LF dans le dépôt et sur disque, sous macOS comme sous Windows.
+# Git normalise au commit les fichiers texte écrits en CRLF par un éditeur Windows.
+* text=auto eol=lf
+
+# Scripts cmd.exe : CRLF obligatoire
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaires : aucune conversion ni diff texte
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.xls binary
+*.dta binary
+*.parquet binary
+*.pickle binary
+*.doctree binary
+*.inv binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
