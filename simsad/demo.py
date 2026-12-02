@@ -33,9 +33,9 @@ class isq:
     start_yr: int
         année de départ de la simulation (défaut=2020)
     stop_yr: int
-        année de fin de la simulation (défaut=2040)   
+        année de fin de la simulation (défaut=2051)   
     """
-    def __init__(self,region='Québec',pop_fichier='pop-isq.csv',start_yr=2020,stop_yr=2040):
+    def __init__(self,region='Québec',pop_fichier='pop-isq.csv',start_yr=2020,stop_yr=2051):
         pop = pd.read_csv(os.path.join(data_dir,pop_fichier),delimiter=';',low_memory=False)
         pop = pop[pop.sexe=='Total']
         pop = pop[pop.geo==region]
