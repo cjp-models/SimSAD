@@ -34,7 +34,7 @@ class projection:
     start_yr: int
         année de départ de la simulation (défaut=2020)
     stop_yr: int
-        année de fin de la simulation (défaut=2040)
+        année de fin de la simulation (défaut=2051)
     base_yr: int
         année de départ pour la comptabilisation des résultats (défaut=2023)
     scn_name: string
@@ -44,7 +44,7 @@ class projection:
     seed: float 
         spécifie la valeur de départ de la séquence aléatoire (défaut=1234)   
     """
-    def __init__(self,start_yr = 2020,stop_yr = 2040, base_yr = 2023,
+    def __init__(self,start_yr = 2020,stop_yr = 2051, base_yr = 2023,
                  scn_policy = None, scn_name = 'reference', opt_welfare =
                  False, seed = 1234):
         self.start_yr = start_yr 
@@ -88,7 +88,7 @@ class projection:
         geo: str
             unité géographique des projections démographiques (défaut='Québec')
         """
-        self.pop = isq(region=geo)
+        self.pop = isq(region=geo,start_yr=self.start_yr,stop_yr=self.stop_yr)
         self.nregions = self.pop.nregions
         self.last_region = self.nregions + 1
         return 
