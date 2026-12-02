@@ -5,6 +5,19 @@ from itertools import product
 data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)),'simsad/data')
 pd.options.mode.chained_assignment = None
 
+
+def zero_rows(table, levels):
+    """
+    Met à zéro les lignes de `table` formées par le produit des valeurs de
+    `levels` (une liste par niveau d'index), en ajoutant celles qui n'existent
+    pas, puis trie l'index. Équivaut à une boucle de
+    ``table.loc[clé, :] = 0.0`` suivie de ``sort_index()``.
+    """
+    rows = pd.MultiIndex.from_product(levels, names=table.index.names)
+    table = table.reindex(table.index.union(rows))
+    table.loc[rows, :] = 0.0
+    return table.sort_index()
+
 class isq:
     """
     Démographie
@@ -114,11 +127,7 @@ class gps:
         self.shares[young] = 0.0
         self.shares.loc[self.shares.index.get_level_values(1)==16,young] = 1.0
         # deal with missing GPS
-        for x in range(1,self.last_region):
-            self.shares.loc[(x,4),:] = 0.0
-        for x in range(1,self.last_region):
-            self.shares.loc[(x,14),:] = 0.0
-        self.shares.sort_index(inplace=True)
+        self.shares = zero_rows(self.shares, [self.regions, [4, 14]])
         # put Nans to zero
         self.shares[self.shares.isna()] = 0.0
         # re-order
@@ -202,11 +211,7 @@ class smaf:
         self.prob.columns = [x for x in range(18,91)]
         self.prob[[x for x in range(18)]] = 0.0
         self.prob = self.prob[[x for x in range(91)]]
-        for x in range(1,self.last_region):
-            self.prob.loc[(x,4),:] = 0.0
-        for x in range(1,self.last_region):
-            self.prob.loc[(x,14),:] = 0.0
-        self.prob.sort_index(inplace=True)
+        self.prob = zero_rows(self.prob, [self.regions, [4, 14]])
         self.prob.columns.name = 'age'
         self.shares = pd.read_csv(os.path.join(data_dir,'prob_iso-smaf.csv'),delimiter=';',low_memory=False)
         self.shares.columns = ['region_id','age','gps','annee','smaf','prob']
@@ -218,13 +223,7 @@ class smaf:
         self.shares.columns = [x for x in range(18,91)]
         self.shares[[x for x in range(18)]] = 0.0
         self.shares = self.shares[[x for x in range(91)]]
-        for x in range(1,self.last_region):
-            for y in range(1,self.last_smaf):
-                self.shares.loc[(x,4,y),:] = 0.0
-        for x in range(1,self.last_region):
-            for y in range(1,self.last_smaf):
-                self.shares.loc[(x,14,y),:] = 0.0
-        self.shares.sort_index(inplace=True)
+        self.shares = zero_rows(self.shares, [self.regions, [4, 14], self.smaf_profiles])
         self.shares.columns.name = 'age'
         return
     def evaluate(self, grouper,gps_target=[],rate=0.0):

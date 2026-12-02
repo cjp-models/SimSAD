@@ -363,17 +363,13 @@ class dispatcher:
                     roster[s,a,n] = np.sum(self.count_states[s,a,n,1:])
                     roster[s,a,n] += np.sum(self.count_wait[s,a,n,:,1:])
                     waiting_list[s,a,n] = np.sum(self.count_wait[s,a,:,n,1:])
-        tups = list(product(*[np.arange(1,self.ns+1),[1,2,3]]))
-        self.roster = pd.DataFrame(columns=self.milieux,index=pd.MultiIndex.from_tuples(tups))
-        for c in self.roster.columns:
-            self.roster[c] = 0.0
-        self.waiting_list = pd.DataFrame(columns=self.milieux,index=pd.MultiIndex.from_tuples(tups))
-        for c in self.waiting_list.columns:
-            self.waiting_list[c] = 0.0
-        for s in range(self.ns):
-            for a in range(self.na):
-                self.roster.loc[(s+1,a+1), :] = roster[s,a, :]
-                self.waiting_list.loc[(s+1,a+1), :] = waiting_list[s,a,:]
+        # tableaux (smaf, gr_age) x milieu; les lignes suivent l'ordre de
+        # product(smaf, gr_age), comme le reshape
+        index = pd.MultiIndex.from_tuples(list(product(*[np.arange(1,self.ns+1),[1,2,3]])))
+        self.roster = pd.DataFrame(roster.reshape(self.ns*self.na, self.n),
+                                   index=index, columns=self.milieux)
+        self.waiting_list = pd.DataFrame(waiting_list.reshape(self.ns*self.na, self.n),
+                                         index=index, columns=self.milieux)
         self.last_state = np.zeros((self.ns,self.na,self.n))
         self.last_wait  = np.zeros((self.ns,self.na,self.n, self.n))
         for s in range(self.ns):
@@ -389,7 +385,7 @@ class dispatcher:
                 else:
                     self.last_state[s,a,:] = 0.0
         return
-@njit(Tuple((float64[:,:,:],float64[:,:,:,:]))(float64[:,:,:], float64[:,:,:,:], float64[:,:,:,:], float64[:,:], float64[:], float64[:,:,:], float64[:,:,:],float64))
+@njit(Tuple((float64[:,:,:],float64[:,:,:,:]))(float64[:,:,:], float64[:,:,:,:], float64[:,:,:,:], float64[:,:], float64[:], float64[:,:,:], float64[:,:,:],float64), cache=True)
 def transition(state, wait, pi, ss, ncaps, wprob_chsld, wprob_ri, nsa_rate):
     ns, na, nn = state.shape
     next_state = np.zeros(state.shape) 

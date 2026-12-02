@@ -6,6 +6,7 @@ data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)),'simsad/data'
 from numba import njit, float64, int64, boolean, prange
 from numba.types import Tuple
 from .needs import needs
+from .utils import weighted_sum, weighted_sums
 from itertools import product
 
 class clsc:
@@ -293,12 +294,10 @@ class clsc:
                     users.loc[cond, 'clsc_'+c+'_hrs'] += delta * users.loc[cond, 'needs_'+c]
  
         if milieu!='ri':
-            counts_any_svc = users.groupby(['region_id']).apply(
-                lambda d: (d['any_svc']*d['wgt']).sum(), include_groups=False)
+            counts_any_svc = weighted_sum(users, ['region_id'], 'any_svc')
             self.registry['nb_usagers_'+milieu] = counts_any_svc
-        counts = pd.concat([users.groupby(['region_id','iso_smaf']).apply(
-            lambda d: (d['clsc_'+c+'_any']*d['wgt']).sum(), include_groups=False) for c in self.care_types],
-                               axis=1)
+        counts = weighted_sums(users, ['region_id','iso_smaf'],
+                               ['clsc_'+c+'_any' for c in self.care_types])
         counts.columns = self.care_types
         counts = counts.stack()
         counts.index.names = ['region_id','iso_smaf','svc']
@@ -306,10 +305,8 @@ class clsc:
         counts['milieu'] = milieu
         counts.set_index(['milieu','region_id','iso_smaf','svc'],inplace=True)
         counts.columns = ['users']
-        hrs = pd.concat([users.groupby(['region_id',
-                                               'iso_smaf']).apply(lambda d: (d[
-                'clsc_'+c+'_hrs']*d['wgt']).sum(), include_groups=False) for c in self.care_types],
-                               axis=1)
+        hrs = weighted_sums(users, ['region_id','iso_smaf'],
+                            ['clsc_'+c+'_hrs' for c in self.care_types])
         hrs.columns = self.care_types
         hrs = hrs.stack()
         hrs.index.names = ['region_id', 'iso_smaf', 'svc']
@@ -456,8 +453,7 @@ class clsc:
                 self.worker_needs.loc[:,tag] = excess
                 tag2 = 'worker_needs_'+c
                 self.registry.loc[:,tag2] += excess
-                for r in range(1,19):
-                    users.loc[users.region_id==r, 'clsc_'+c+'_hrs'] *= factor[r]
+                users['clsc_'+c+'_hrs'] *= users['region_id'].map(factor)
         else :
             tag = 'inf_ri'
             c = 'inf'
@@ -473,8 +469,7 @@ class clsc:
             self.worker_needs.loc[:, tag] = excess
             tag2 = 'worker_needs_'+c
             self.registry.loc[:,tag2] += excess
-            for r in range(1, 19):
-                users.loc[users.region_id == r, 'clsc_inf_hrs'] *= factor[r]
+            users['clsc_inf_hrs'] *= users['region_id'].map(factor)
         return users
     def compute_costs(self):
         """
@@ -560,7 +555,7 @@ class clsc:
             else :
                 table = self.registry.loc[:,colvars]
         if domain == 'users':
-                table = pd.concat([self.users.groupby(rowvars).apply(lambda d: (d[c] * d.wgt).sum(), include_groups=False) for c in colvars], axis=1)
+                table = weighted_sums(self.users, rowvars, colvars)
                 table.columns = colvars
                 table = table[colvars]
         return table

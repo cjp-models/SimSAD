@@ -6,6 +6,7 @@ data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)),'simsad/data'
 from numba import njit, float64, int64, boolean, prange
 from numba.types import Tuple
 from .needs import needs
+from .utils import group_sums, weighted_sum, weighted_sums
 from itertools import product
 
 
@@ -67,22 +68,20 @@ class eesad:
         users_home: dataframe
             Bassin d'individus en RPA  
         """
-        users_home['pefsad_contrib'] = 0.0
-        users_rpa['pefsad_contrib'] = 0.0
-        for r in range(1,19):
-            users_home.loc[users_home.region_id==r,'pefsad_contrib'] = \
-                self.registry.loc[r,'contribution_usager'] * users_home.loc[
-                    users_home.region_id==r,'pefsad_avd_hrs']
-            users_rpa.loc[users_rpa.region_id==r,'pefsad_contrib'] = \
-                self.registry.loc[r,'contribution_usager'] * users_rpa.loc[
-                    users_rpa.region_id==r,'pefsad_avd_hrs']
-            for s in range(1,15):
-                select = (users_home['region_id']==r) & (users_home['smaf']==s) & (users_home['pefsad_avd_any'])
-                self.count.loc[(r,s),'users'] = users_home.loc[select,'wgt'].sum()
-                self.count.loc[(r,s),'hrs'] = users_home.loc[select,['wgt','pefsad_avd_hrs']].prod(axis=1).sum()
-                select = (users_rpa['region_id']==r) & (users_rpa['smaf']==s) & (users_rpa['pefsad_avd_any'])
-                self.count.loc[(r,s),'users'] += users_rpa.loc[select,'wgt'].sum()
-                self.count.loc[(r,s),'hrs'] += users_rpa.loc[select,['wgt','pefsad_avd_hrs']].prod(axis=1).sum()
+        contribution = self.registry['contribution_usager']
+        for users in [users_home, users_rpa]:
+            users['pefsad_contrib'] = users['region_id'].map(contribution) * \
+                users['pefsad_avd_hrs']
+        # usagers et heures du PEFSAD par région et profil Iso-SMAF (0 si aucun)
+        self.count['users'] = 0.0
+        self.count['hrs'] = 0.0
+        for users in [users_home, users_rpa]:
+            select = users[users['pefsad_avd_any']]
+            keys = [select['region_id'], select['smaf']]
+            self.count['users'] += group_sums(select['wgt'], keys).reindex(
+                self.count.index, fill_value=0.0)
+            self.count['hrs'] += group_sums(select[['wgt', 'pefsad_avd_hrs']].prod(axis=1),
+                                            keys).reindex(self.count.index, fill_value=0.0)
         return users_home, users_rpa
     def compute_supply(self,avq_sold_clsc,avd_sold_cslc):
         """
@@ -117,8 +116,8 @@ class eesad:
         users_home: dataframe
             Bassin d'individus en RPA    
         """
-        hrs_home = users_home.groupby('region_id').apply(lambda d: (d['pefsad_avd_hrs']*d['wgt']).sum(), include_groups=False)
-        hrs_rpa = users_rpa.groupby('region_id').apply(lambda d: (d['pefsad_avd_hrs']*d['wgt']).sum(), include_groups=False)
+        hrs_home = weighted_sum(users_home, 'region_id', 'pefsad_avd_hrs')
+        hrs_rpa = weighted_sum(users_rpa, 'region_id', 'pefsad_avd_hrs')
         hrs_tot = hrs_home + hrs_rpa
         hrs_tot[hrs_tot.isna()] = 0.0
         factor = self.registry['supply_avd']/hrs_tot
@@ -133,15 +132,11 @@ class eesad:
         self.registry['worker_needs'] = excess
         self.registry.loc[self.registry.worker_needs.isna(),'worker_needs'] =\
             0.0
-        for r in range(1,19):
-            users_home.loc[users_home.region_id==r,'pefsad_avd_hrs'] *= factor[r]
-            users_rpa.loc[users_rpa.region_id==r,'pefsad_avd_hrs'] *= factor[r]
-            users_home.loc[users_home.region_id==r,'pefsad_contrib'] = \
-                self.registry.loc[r,'contribution_usager'] * users_home.loc[
-                    users_home.region_id==r,'pefsad_avd_hrs']
-            users_rpa.loc[users_rpa.region_id==r,'pefsad_contrib'] = \
-                self.registry.loc[r,'contribution_usager'] * users_rpa.loc[
-                    users_rpa.region_id==r,'pefsad_avd_hrs']
+        contribution = self.registry['contribution_usager']
+        for users in [users_home, users_rpa]:
+            users['pefsad_avd_hrs'] *= users['region_id'].map(factor)
+            users['pefsad_contrib'] = users['region_id'].map(contribution) * \
+                users['pefsad_avd_hrs']
         return users_home, users_rpa
     def compute_costs(self):
         """
@@ -175,7 +170,7 @@ class eesad:
             else :
                 table = self.registry.loc[:,colvars]
         if domain == 'users':
-                table = pd.concat([self.users.groupby(rowvars).apply(lambda d: (d[c] * d.wgt).sum(), include_groups=False) for c in colvars], axis=1)
+                table = weighted_sums(self.users, rowvars, colvars)
                 table.columns = colvars
                 table = table[colvars]
         return table

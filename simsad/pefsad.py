@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import os
+from .utils import weighted_sums
 data_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)),'simsad/data')
 
 
@@ -68,7 +69,7 @@ class pefsad:
             else :
                 table = self.registry.loc[:,colvars]
         if domain == 'users':
-                table = pd.concat([self.users.groupby(rowvars).apply(lambda d: (d[c] * d.wgt).sum(), include_groups=False) for c in colvars], axis=1)
+                table = weighted_sums(self.users, rowvars, colvars)
                 table.columns = colvars
                 table = table[colvars]
         return table
