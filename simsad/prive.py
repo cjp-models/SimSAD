@@ -127,9 +127,7 @@ class prive:
         self.registry['worker_needs_avd'] = excess
         self.registry.loc[self.registry.worker_needs_avd.isna(),
                 'worker_needs_avd'] = 0.0
-        # NB : comportement d'origine conservé. Le facteur AVD est appliqué
-        # aux heures AVQ (ces_hrs_avd n'est jamais plafonné).
-        users['ces_hrs_avq'] *= users['region_id'].map(factor)
+        users['ces_hrs_avd'] *= users['region_id'].map(factor)
         return users
     def compute_supply(self):
         """
