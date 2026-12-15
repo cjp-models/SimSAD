@@ -60,13 +60,34 @@ class prefs:
         users: dataframe
             Bassin d'individus d'un milieu de vie donné
         """
-        users['utility'] = users.apply(self.utility,axis=1)
-        
-        users['utility_in_dollars'] = 0.0
-        for s in range(1,15):
-            cond = (users['iso_smaf']==s)
-            users.loc[cond,'utility_in_dollars'] = 1000*users.loc[cond,'utility']/ -self.pars.loc['cost',s]
+        # Même calcul que utility(), sur toutes les lignes à la fois : chaque
+        # coefficient est lu selon le profil de la ligne, et les 7 termes sont
+        # additionnés dans le même ordre, ce qui donne les mêmes bits.
+        pars = self.pars
+        tab = pars.to_numpy()
+        j = pars.columns.get_indexer(users['smaf'])
+        i_milieu = pars.index.get_indexer(users['milieu'])
+        i_supplier = pars.index.get_indexer(users['supplier'])
+        if (j < 0).any() or (i_milieu < 0).any() or (i_supplier < 0).any():
+            raise KeyError('profil, milieu ou fournisseur absent des préférences')
 
+        def coef(var):
+            return tab[pars.index.get_loc(var), j]
+
+        u = 0.0
+        u = u + tab[i_milieu, j]
+        u = u + tab[i_supplier, j]
+        u = u + coef('tx_serv_inf')*users['tx_serv_inf'].to_numpy()
+        u = u + coef('tx_serv_avq')*users['tx_serv_avq'].to_numpy()
+        u = u + coef('tx_serv_avd')*users['tx_serv_avd'].to_numpy()
+        u = u + coef('wait_time')*users['wait_time'].to_numpy()
+        u = u + coef('cost')*users['cost'].to_numpy()*1e-3
+        users['utility'] = u
+
+        k = pars.columns.get_indexer(users['iso_smaf'])
+        if (k < 0).any():
+            raise KeyError('profil absent des préférences')
+        users['utility_in_dollars'] = 1000*u / -tab[pars.index.get_loc('cost'), k]
         return users
 
 
