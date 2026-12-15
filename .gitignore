@@ -7,3 +7,5 @@ dist/
 srd.egg-info
 
 main.py
+
+.DS_Store
