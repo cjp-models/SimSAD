@@ -68,6 +68,9 @@ class policy:
     clsc_avd_rate: float
         taux d'ajustement de la main d'oeuvre par rapport aux besoins supplémentaires en main d'oeuvre
         pour le soutien aux AVD en CSLC (défaut=0.25)
+    eesad_avq_rate: float
+        taux d'ajustement de la main d'oeuvre pour le soutien aux AVQ en EÉSAD (défaut=0.25); sans effet
+        dans la version actuelle, car les ETC des EÉSAD en AVQ découlent des heures achetées par les CLSC
     eesad_avd_rate: float
         taux d'ajustement de la main d'oeuvre par rapport aux besoins supplémentaires en main d'oeuvre
         pour le soutien aux AVD en EÉSAD (défaut=0.25)
@@ -79,16 +82,16 @@ class policy:
         pour le soutien aux AVD au privé (défaut=0.25)
     chsld_inf_rate: float
         taux d'ajustement de la main d'oeuvre par rapport aux besoins supplémentaires en main d'oeuvre
-        pour les soins infirmiers en CHSLD (défaut=0.25)
+        pour les soins infirmiers en CHSLD (défaut=1.0)
     chsld_avq_rate: float
         taux d'ajustement de la main d'oeuvre par rapport aux besoins supplémentaires en main d'oeuvre
-        pour le soutien aux AVQ en CHSLD (défaut=0.25)
+        pour le soutien aux AVQ en CHSLD (défaut=1.0)
     ri_avq_rate: float
         taux d'ajustement de la main d'oeuvre par rapport aux besoins supplémentaires en main d'oeuvre
-        pour le soutien aux AVQ en RI-RTF (défaut=0.25)
+        pour le soutien aux AVQ en RI-RTF (défaut=1.0)
     ri_avd_rate: float
         taux d'ajustement de la main d'oeuvre par rapport aux besoins supplémentaires en main d'oeuvre
-        pour le soutien aux AVD en RI-RTF (défaut=0.25)
+        pour le soutien aux AVD en RI-RTF (défaut=1.0)
     delta_inf_rate: float
         variation du taux de réponse aux besoins en soins infirmiers au SAD pour les personnes à domicile (défaut=0.0)
     delta_avq_rate: float
